@@ -23,6 +23,11 @@ func (c *SRemCommand) Execute(client *client.Client, args []string) {
 		return
 	}
 
+	if set == nil {
+		fmt.Fprintln(client.Conn, "0")
+		return
+	}
+
 	if set.Remove(args[2]) {
 		fmt.Fprintln(client.Conn, "1")
 	} else {

@@ -72,9 +72,23 @@ func (s *Store) Delete(key string) bool {
 
 func (s *Store) Exists(key string) bool {
 
-	_, ok := s.Get(key)
+	s.mu.RLock()
+	entry, ok := s.data[key]
+	s.mu.RUnlock()
 
-	return ok
+	if !ok {
+		return false
+	}
+
+	if !entry.ExpiresAt.IsZero() &&
+		time.Now().After(entry.ExpiresAt) {
+
+		s.Delete(key)
+
+		return false
+	}
+
+	return true
 }
 
 func (s *Store) Expire(key string, seconds int) bool {
@@ -177,12 +191,43 @@ func (s *Store) Import(data map[string]Entry) {
 	s.data = data
 }
 
+func (s *Store) isExpired(entry Entry) bool {
+	return !entry.ExpiresAt.IsZero() && time.Now().After(entry.ExpiresAt)
+}
+
 func (s *Store) GetList(key string) (*List, error) {
+
+	s.mu.RLock()
+	entry, ok := s.data[key]
+	s.mu.RUnlock()
+
+	if !ok {
+		return nil, nil
+	}
+
+	if s.isExpired(entry) {
+		s.Delete(key)
+		return nil, nil
+	}
+
+	if entry.Value.Type != ListType {
+		return nil, ErrWrongType
+	}
+
+	return entry.Value.List, nil
+}
+
+func (s *Store) GetOrCreateList(key string) (*List, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	entry, ok := s.data[key]
+
+	if ok && s.isExpired(entry) {
+		delete(s.data, key)
+		ok = false
+	}
 
 	if !ok {
 
@@ -207,10 +252,37 @@ func (s *Store) GetList(key string) (*List, error) {
 
 func (s *Store) GetHash(key string) (*Hash, error) {
 
+	s.mu.RLock()
+	entry, ok := s.data[key]
+	s.mu.RUnlock()
+
+	if !ok {
+		return nil, nil
+	}
+
+	if s.isExpired(entry) {
+		s.Delete(key)
+		return nil, nil
+	}
+
+	if entry.Value.Type != HashType {
+		return nil, ErrWrongType
+	}
+
+	return entry.Value.Hash, nil
+}
+
+func (s *Store) GetOrCreateHash(key string) (*Hash, error) {
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	entry, ok := s.data[key]
+
+	if ok && s.isExpired(entry) {
+		delete(s.data, key)
+		ok = false
+	}
 
 	if !ok {
 
@@ -235,10 +307,37 @@ func (s *Store) GetHash(key string) (*Hash, error) {
 
 func (s *Store) GetSet(key string) (*Set, error) {
 
+	s.mu.RLock()
+	entry, ok := s.data[key]
+	s.mu.RUnlock()
+
+	if !ok {
+		return nil, nil
+	}
+
+	if s.isExpired(entry) {
+		s.Delete(key)
+		return nil, nil
+	}
+
+	if entry.Value.Type != SetType {
+		return nil, ErrWrongType
+	}
+
+	return entry.Value.Set, nil
+}
+
+func (s *Store) GetOrCreateSet(key string) (*Set, error) {
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	entry, ok := s.data[key]
+
+	if ok && s.isExpired(entry) {
+		delete(s.data, key)
+		ok = false
+	}
 
 	if !ok {
 

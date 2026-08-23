@@ -21,7 +21,7 @@ func (c *RPushCommand) Execute(client *client.Client, args []string) {
 	key := args[1]
 	value := strings.Join(args[2:], " ")
 
-	list, err := c.Store.GetList(key)
+	list, err := c.Store.GetOrCreateList(key)
 
 	if err != nil {
 		fmt.Fprintln(client.Conn, err)

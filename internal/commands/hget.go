@@ -23,6 +23,11 @@ func (c *HGetCommand) Execute(client *client.Client, args []string) {
 		return
 	}
 
+	if hash == nil {
+		fmt.Fprintln(client.Conn, "(nil)")
+		return
+	}
+
 	value, ok := hash.Get(args[2])
 	if !ok {
 		fmt.Fprintln(client.Conn, "(nil)")

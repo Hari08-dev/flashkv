@@ -24,6 +24,11 @@ func (c *HGetAllCommand) Execute(client *client.Client, args []string) {
 		return
 	}
 
+	if hash == nil {
+		fmt.Fprintln(client.Conn, "(empty hash)")
+		return
+	}
+
 	data := hash.GetAll()
 
 	if len(data) == 0 {

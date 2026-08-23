@@ -23,5 +23,10 @@ func (c *SCardCommand) Execute(client *client.Client, args []string) {
 		return
 	}
 
+	if set == nil {
+		fmt.Fprintln(client.Conn, 0)
+		return
+	}
+
 	fmt.Fprintln(client.Conn, set.Len())
 }

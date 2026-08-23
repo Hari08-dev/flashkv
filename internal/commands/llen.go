@@ -26,5 +26,10 @@ func (c *LLenCommand) Execute(client *client.Client, args []string) {
 		return
 	}
 
+	if list == nil {
+		fmt.Fprintln(client.Conn, 0)
+		return
+	}
+
 	fmt.Fprintln(client.Conn, list.Len())
 }

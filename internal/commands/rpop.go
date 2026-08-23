@@ -26,6 +26,11 @@ func (c *RPopCommand) Execute(client *client.Client, args []string) {
 		return
 	}
 
+	if list == nil {
+		fmt.Fprintln(client.Conn, "(nil)")
+		return
+	}
+
 	value, ok := list.RPop()
 
 	if !ok {

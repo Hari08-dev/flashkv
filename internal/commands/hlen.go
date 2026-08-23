@@ -23,5 +23,10 @@ func (c *HLenCommand) Execute(client *client.Client, args []string) {
 		return
 	}
 
+	if hash == nil {
+		fmt.Fprintln(client.Conn, 0)
+		return
+	}
+
 	fmt.Fprintln(client.Conn, hash.Len())
 }

@@ -17,7 +17,7 @@ func (c *SAddCommand) Execute(client *client.Client, args []string) {
 		return
 	}
 
-	set, err := c.Store.GetSet(args[1])
+	set, err := c.Store.GetOrCreateSet(args[1])
 	if err != nil {
 		fmt.Fprintln(client.Conn, err)
 		return

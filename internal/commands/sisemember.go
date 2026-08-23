@@ -23,6 +23,11 @@ func (c *SIsMemberCommand) Execute(client *client.Client, args []string) {
 		return
 	}
 
+	if set == nil {
+		fmt.Fprintln(client.Conn, "0")
+		return
+	}
+
 	if set.Contains(args[2]) {
 		fmt.Fprintln(client.Conn, "1")
 	} else {

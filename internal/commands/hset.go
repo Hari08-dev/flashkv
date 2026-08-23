@@ -18,7 +18,7 @@ func (c *HSetCommand) Execute(client *client.Client, args []string) {
 		return
 	}
 
-	hash, err := c.Store.GetHash(args[1])
+	hash, err := c.Store.GetOrCreateHash(args[1])
 	if err != nil {
 		fmt.Fprintln(client.Conn, err)
 		return

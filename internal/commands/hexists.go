@@ -23,6 +23,11 @@ func (c *HExistsCommand) Execute(client *client.Client, args []string) {
 		return
 	}
 
+	if hash == nil {
+		fmt.Fprintln(client.Conn, "0")
+		return
+	}
+
 	if hash.Exists(args[2]) {
 		fmt.Fprintln(client.Conn, "1")
 	} else {

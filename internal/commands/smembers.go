@@ -24,6 +24,11 @@ func (c *SMembersCommand) Execute(client *client.Client, args []string) {
 		return
 	}
 
+	if set == nil {
+		fmt.Fprintln(client.Conn, "(empty set)")
+		return
+	}
+
 	members := set.Members()
 
 	if len(members) == 0 {

@@ -23,6 +23,11 @@ func (c *HDelCommand) Execute(client *client.Client, args []string) {
 		return
 	}
 
+	if hash == nil {
+		fmt.Fprintln(client.Conn, "0")
+		return
+	}
+
 	if hash.Delete(args[2]) {
 		fmt.Fprintln(client.Conn, "1")
 	} else {

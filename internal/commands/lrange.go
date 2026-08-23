@@ -26,6 +26,11 @@ func (c *LRangeCommand) Execute(client *client.Client, args []string) {
 		return
 	}
 
+	if list == nil {
+		fmt.Fprintln(client.Conn, "(empty list)")
+		return
+	}
+
 	values := list.Range()
 
 	if len(values) == 0 {
