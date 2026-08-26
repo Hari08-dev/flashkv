@@ -12,6 +12,7 @@ import (
 
 type Parser struct {
 	commands map[string]commands.Command
+	pubsub   *pubsub.PubSub
 }
 
 func New(store *datastore.Store) *Parser {
@@ -24,6 +25,7 @@ func New(store *datastore.Store) *Parser {
 	}
 
 	return &Parser{
+		pubsub: ps,
 		commands: map[string]commands.Command{
 			"PING": &commands.PingCommand{},
 
@@ -67,6 +69,10 @@ func New(store *datastore.Store) *Parser {
 			},
 
 			"SUBSCRIBE": &commands.SubscribeCommand{
+				BaseCommand: base,
+			},
+
+			"UNSUBSCRIBE": &commands.UnsubscribeCommand{
 				BaseCommand: base,
 			},
 
@@ -132,6 +138,10 @@ func New(store *datastore.Store) *Parser {
 			},
 		},
 	}
+}
+
+func (p *Parser) PubSub() *pubsub.PubSub {
+	return p.pubsub
 }
 
 func (p *Parser) Execute(client *client.Client, command string) {

@@ -46,6 +46,27 @@ func (p *PubSub) Unsubscribe(channel string, client *client.Client) {
 	}
 }
 
+func (p *PubSub) UnsubscribeAll(client *client.Client) {
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	for channel, subscribers := range p.channels {
+		delete(subscribers, client.ID)
+		if len(subscribers) == 0 {
+			delete(p.channels, channel)
+		}
+	}
+}
+
+func (p *PubSub) SubscriberCount(channel string) int {
+
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+
+	return len(p.channels[channel])
+}
+
 func (p *PubSub) Publish(channel, message string) int {
 
 	p.mu.RLock()

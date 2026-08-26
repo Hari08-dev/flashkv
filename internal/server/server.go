@@ -69,6 +69,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 	s.manager.Add(client)
 
 	defer func() {
+		s.parser.PubSub().UnsubscribeAll(client)
 		s.manager.Remove(client.ID)
 		conn.Close()
 		log.Printf("Client disconnected: %s\n", client.ID)
