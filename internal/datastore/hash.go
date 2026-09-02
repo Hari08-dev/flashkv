@@ -1,5 +1,7 @@
 package datastore
 
+import "encoding/json"
+
 type Hash struct {
 	fields map[string]string
 }
@@ -53,4 +55,20 @@ func (h *Hash) GetAll() map[string]string {
 	}
 
 	return result
+}
+
+func (h *Hash) MarshalJSON() ([]byte, error) {
+	return json.Marshal(h.fields)
+}
+
+func (h *Hash) UnmarshalJSON(data []byte) error {
+	var fields map[string]string
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		fields = make(map[string]string)
+	}
+	h.fields = fields
+	return nil
 }

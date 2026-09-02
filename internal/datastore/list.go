@@ -1,5 +1,7 @@
 package datastore
 
+import "encoding/json"
+
 type List struct {
 	items []string
 }
@@ -60,4 +62,20 @@ func (l *List) Range() []string {
 	copy(result, l.items)
 
 	return result
+}
+
+func (l *List) MarshalJSON() ([]byte, error) {
+	return json.Marshal(l.items)
+}
+
+func (l *List) UnmarshalJSON(data []byte) error {
+	var items []string
+	if err := json.Unmarshal(data, &items); err != nil {
+		return err
+	}
+	if items == nil {
+		items = make([]string, 0)
+	}
+	l.items = items
+	return nil
 }

@@ -1,5 +1,7 @@
 package datastore
 
+import "encoding/json"
+
 type Set struct {
 	items map[string]struct{}
 }
@@ -52,4 +54,20 @@ func (s *Set) Members() []string {
 
 func (s *Set) Len() int {
 	return len(s.items)
+}
+
+func (s *Set) MarshalJSON() ([]byte, error) {
+	return json.Marshal(s.Members())
+}
+
+func (s *Set) UnmarshalJSON(data []byte) error {
+	var members []string
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	s.items = make(map[string]struct{}, len(members))
+	for _, m := range members {
+		s.items[m] = struct{}{}
+	}
+	return nil
 }
