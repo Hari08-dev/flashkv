@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Hari08-dev/flashkv/internal/client"
@@ -39,9 +40,15 @@ type Server struct {
 	store     *datastore.Store
 	parser    *parser.Parser
 	manager   *client.Manager
+	cleaner   *ttl.Cleaner
 	autoSaver *persistence.AutoSaver
-	ctx       context.Context
-	cancel    context.CancelFunc
+
+	mu       sync.Mutex
+	listener net.Listener
+	wg       sync.WaitGroup
+	ctx      context.Context
+	cancel   context.CancelFunc
+	stopOnce sync.Once
 }
 
 func NewServer(address string) *Server {
@@ -63,18 +70,26 @@ func NewServerWithConfig(cfg Config) *Server {
 		autoSaver = persistence.NewAutoSaver(store, cfg.SnapshotPath, cfg.AutoSaveInterval)
 	}
 
-	go cleaner.Start()
-
 	return &Server{
 		config:    cfg,
 		address:   cfg.Address,
 		store:     store,
 		parser:    parser.New(store),
 		manager:   manager,
+		cleaner:   cleaner,
 		autoSaver: autoSaver,
 		ctx:       ctx,
 		cancel:    cancel,
 	}
+}
+
+func (s *Server) Addr() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.listener != nil {
+		return s.listener.Addr().String()
+	}
+	return s.address
 }
 
 func (s *Server) Start() error {
@@ -91,6 +106,8 @@ func (s *Server) Start() error {
 		}
 	}
 
+	go s.cleaner.StartContext(s.ctx)
+
 	if s.autoSaver != nil {
 		go s.autoSaver.Start(s.ctx)
 	}
@@ -100,24 +117,65 @@ func (s *Server) Start() error {
 	if err != nil {
 		return err
 	}
-	defer listener.Close()
 
-	log.Printf("Listening on %s\n", s.address)
+	s.mu.Lock()
+	s.listener = listener
+	s.mu.Unlock()
+
+	log.Printf("Listening on %s\n", listener.Addr().String())
 
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
+			if errors.Is(err, net.ErrClosed) || s.ctx.Err() != nil {
+				return nil
+			}
 			log.Println(err)
 			continue
 		}
 
 		log.Printf("New client connected: %s\n", conn.RemoteAddr())
 
+		s.wg.Add(1)
 		go s.handleConnection(conn)
 	}
 }
 
+func (s *Server) Shutdown() error {
+	var saveErr error
+
+	s.stopOnce.Do(func() {
+		log.Println("Shutting down FlashKV server...")
+
+		s.cancel()
+
+		s.mu.Lock()
+		if s.listener != nil {
+			_ = s.listener.Close()
+		}
+		s.mu.Unlock()
+
+		s.manager.CloseAll()
+
+		s.wg.Wait()
+
+		if s.config.SnapshotPath != "" {
+			if err := persistence.Save(s.config.SnapshotPath, s.store); err != nil {
+				log.Printf("Failed to save snapshot on shutdown: %v\n", err)
+				saveErr = err
+			} else {
+				log.Printf("Saved snapshot to %s on shutdown\n", s.config.SnapshotPath)
+			}
+		}
+
+		log.Println("FlashKV server stopped cleanly")
+	})
+
+	return saveErr
+}
+
 func (s *Server) handleConnection(conn net.Conn) {
+	defer s.wg.Done()
 
 	client := client.New(conn)
 

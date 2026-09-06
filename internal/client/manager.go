@@ -48,3 +48,17 @@ func (m *Manager) Get(id string) (*Client, bool) {
 
 	return client, ok
 }
+
+func (m *Manager) CloseAll() {
+
+	m.mu.Lock()
+	clients := make([]*Client, 0, len(m.clients))
+	for _, c := range m.clients {
+		clients = append(clients, c)
+	}
+	m.mu.Unlock()
+
+	for _, c := range clients {
+		c.Conn.Close()
+	}
+}

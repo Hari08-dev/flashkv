@@ -1,6 +1,7 @@
 package ttl
 
 import (
+	"context"
 	"log"
 	"time"
 
@@ -20,13 +21,23 @@ func New(store *datastore.Store, interval time.Duration) *Cleaner {
 }
 
 func (c *Cleaner) Start() {
+	c.StartContext(context.Background())
+}
+
+func (c *Cleaner) StartContext(ctx context.Context) {
 
 	ticker := time.NewTicker(c.interval)
 	defer ticker.Stop()
 
 	log.Println("TTL cleaner started")
 
-	for range ticker.C {
-		c.store.DeleteExpired()
+	for {
+		select {
+		case <-ctx.Done():
+			log.Println("TTL cleaner stopped")
+			return
+		case <-ticker.C:
+			c.store.DeleteExpired()
+		}
 	}
 }
