@@ -1,6 +1,7 @@
 package datastore
 
 import (
+	"container/list"
 	"sync"
 	"time"
 )
@@ -9,12 +10,90 @@ type Store struct {
 	mu sync.RWMutex
 
 	data map[string]Entry
+
+	maxKeys  int
+	lru      *list.List
+	lruIndex map[string]*list.Element
 }
 
 func NewStore() *Store {
+	return NewStoreWithMaxKeys(0)
+}
 
-	return &Store{
-		data: make(map[string]Entry),
+func NewStoreWithMaxKeys(maxKeys int) *Store {
+	s := &Store{
+		data:    make(map[string]Entry),
+		maxKeys: maxKeys,
+	}
+	if maxKeys > 0 {
+		s.lru = list.New()
+		s.lruIndex = make(map[string]*list.Element)
+	}
+	return s
+}
+
+func (s *Store) MaxKeys() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.maxKeys
+}
+
+func (s *Store) Len() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.data)
+}
+
+func (s *Store) isExpired(entry Entry) bool {
+	return !entry.ExpiresAt.IsZero() && time.Now().After(entry.ExpiresAt)
+}
+
+func (s *Store) touchLocked(key string) {
+	if s.maxKeys <= 0 {
+		return
+	}
+	if elem, ok := s.lruIndex[key]; ok {
+		s.lru.MoveToFront(elem)
+		return
+	}
+	s.lruIndex[key] = s.lru.PushFront(key)
+}
+
+func (s *Store) removeLRULocked(key string) {
+	if s.maxKeys <= 0 {
+		return
+	}
+	if elem, ok := s.lruIndex[key]; ok {
+		s.lru.Remove(elem)
+		delete(s.lruIndex, key)
+	}
+}
+
+func (s *Store) deleteLocked(key string) {
+	delete(s.data, key)
+	s.removeLRULocked(key)
+}
+
+func (s *Store) evictIfNeededLocked() {
+	if s.maxKeys <= 0 || len(s.data) < s.maxKeys {
+		return
+	}
+
+	// Reclaim expired keys first before evicting live entries.
+	now := time.Now()
+	for key, entry := range s.data {
+		if !entry.ExpiresAt.IsZero() && now.After(entry.ExpiresAt) {
+			s.deleteLocked(key)
+		}
+	}
+
+	for len(s.data) >= s.maxKeys {
+		oldest := s.lru.Back()
+		if oldest == nil {
+			break
+		}
+		key := oldest.Value.(string)
+		s.deleteLocked(key)
 	}
 }
 
@@ -23,29 +102,55 @@ func (s *Store) Set(key, value string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if _, exists := s.data[key]; !exists {
+		s.evictIfNeededLocked()
+	}
+
 	s.data[key] = Entry{
 		Value: &Value{
 			Type:   StringType,
 			String: value,
 		},
 	}
+
+	s.touchLocked(key)
 }
 
-func (s *Store) Get(key string) (string, bool) {
+func (s *Store) getEntryForRead(key string) (Entry, bool) {
+	if s.maxKeys > 0 {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+
+		entry, ok := s.data[key]
+		if !ok {
+			return Entry{}, false
+		}
+		if s.isExpired(entry) {
+			s.deleteLocked(key)
+			return Entry{}, false
+		}
+		s.touchLocked(key)
+		return entry, true
+	}
 
 	s.mu.RLock()
 	entry, ok := s.data[key]
 	s.mu.RUnlock()
 
 	if !ok {
-		return "", false
+		return Entry{}, false
 	}
-
-	if !entry.ExpiresAt.IsZero() &&
-		time.Now().After(entry.ExpiresAt) {
-
+	if s.isExpired(entry) {
 		s.Delete(key)
+		return Entry{}, false
+	}
+	return entry, true
+}
 
+func (s *Store) Get(key string) (string, bool) {
+
+	entry, ok := s.getEntryForRead(key)
+	if !ok {
 		return "", false
 	}
 
@@ -65,7 +170,7 @@ func (s *Store) Delete(key string) bool {
 		return false
 	}
 
-	delete(s.data, key)
+	s.deleteLocked(key)
 
 	return true
 }
@@ -80,11 +185,8 @@ func (s *Store) Exists(key string) bool {
 		return false
 	}
 
-	if !entry.ExpiresAt.IsZero() &&
-		time.Now().After(entry.ExpiresAt) {
-
+	if s.isExpired(entry) {
 		s.Delete(key)
-
 		return false
 	}
 
@@ -164,7 +266,7 @@ func (s *Store) DeleteExpired() {
 		}
 
 		if now.After(entry.ExpiresAt) {
-			delete(s.data, key)
+			s.deleteLocked(key)
 		}
 	}
 }
@@ -174,7 +276,7 @@ func (s *Store) Export() map[string]Entry {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	copyMap := make(map[string]Entry)
+	copyMap := make(map[string]Entry, len(s.data))
 
 	for k, v := range s.data {
 		copyMap[k] = v
@@ -188,25 +290,26 @@ func (s *Store) Import(data map[string]Entry) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.data = data
-}
+	s.data = make(map[string]Entry, len(data))
 
-func (s *Store) isExpired(entry Entry) bool {
-	return !entry.ExpiresAt.IsZero() && time.Now().After(entry.ExpiresAt)
+	if s.maxKeys > 0 {
+		s.lru.Init()
+		s.lruIndex = make(map[string]*list.Element, len(data))
+	}
+
+	for k, v := range data {
+		if s.maxKeys > 0 && len(s.data) >= s.maxKeys {
+			break
+		}
+		s.data[k] = v
+		s.touchLocked(k)
+	}
 }
 
 func (s *Store) GetList(key string) (*List, error) {
 
-	s.mu.RLock()
-	entry, ok := s.data[key]
-	s.mu.RUnlock()
-
+	entry, ok := s.getEntryForRead(key)
 	if !ok {
-		return nil, nil
-	}
-
-	if s.isExpired(entry) {
-		s.Delete(key)
 		return nil, nil
 	}
 
@@ -225,11 +328,12 @@ func (s *Store) GetOrCreateList(key string) (*List, error) {
 	entry, ok := s.data[key]
 
 	if ok && s.isExpired(entry) {
-		delete(s.data, key)
+		s.deleteLocked(key)
 		ok = false
 	}
 
 	if !ok {
+		s.evictIfNeededLocked()
 
 		list := NewList()
 
@@ -240,6 +344,8 @@ func (s *Store) GetOrCreateList(key string) (*List, error) {
 			},
 		}
 
+		s.touchLocked(key)
+
 		return list, nil
 	}
 
@@ -247,21 +353,15 @@ func (s *Store) GetOrCreateList(key string) (*List, error) {
 		return nil, ErrWrongType
 	}
 
+	s.touchLocked(key)
+
 	return entry.Value.List, nil
 }
 
 func (s *Store) GetHash(key string) (*Hash, error) {
 
-	s.mu.RLock()
-	entry, ok := s.data[key]
-	s.mu.RUnlock()
-
+	entry, ok := s.getEntryForRead(key)
 	if !ok {
-		return nil, nil
-	}
-
-	if s.isExpired(entry) {
-		s.Delete(key)
 		return nil, nil
 	}
 
@@ -280,11 +380,12 @@ func (s *Store) GetOrCreateHash(key string) (*Hash, error) {
 	entry, ok := s.data[key]
 
 	if ok && s.isExpired(entry) {
-		delete(s.data, key)
+		s.deleteLocked(key)
 		ok = false
 	}
 
 	if !ok {
+		s.evictIfNeededLocked()
 
 		hash := NewHash()
 
@@ -295,6 +396,8 @@ func (s *Store) GetOrCreateHash(key string) (*Hash, error) {
 			},
 		}
 
+		s.touchLocked(key)
+
 		return hash, nil
 	}
 
@@ -302,21 +405,15 @@ func (s *Store) GetOrCreateHash(key string) (*Hash, error) {
 		return nil, ErrWrongType
 	}
 
+	s.touchLocked(key)
+
 	return entry.Value.Hash, nil
 }
 
 func (s *Store) GetSet(key string) (*Set, error) {
 
-	s.mu.RLock()
-	entry, ok := s.data[key]
-	s.mu.RUnlock()
-
+	entry, ok := s.getEntryForRead(key)
 	if !ok {
-		return nil, nil
-	}
-
-	if s.isExpired(entry) {
-		s.Delete(key)
 		return nil, nil
 	}
 
@@ -335,11 +432,12 @@ func (s *Store) GetOrCreateSet(key string) (*Set, error) {
 	entry, ok := s.data[key]
 
 	if ok && s.isExpired(entry) {
-		delete(s.data, key)
+		s.deleteLocked(key)
 		ok = false
 	}
 
 	if !ok {
+		s.evictIfNeededLocked()
 
 		set := NewSet()
 
@@ -350,12 +448,16 @@ func (s *Store) GetOrCreateSet(key string) (*Set, error) {
 			},
 		}
 
+		s.touchLocked(key)
+
 		return set, nil
 	}
 
 	if entry.Value.Type != SetType {
 		return nil, ErrWrongType
 	}
+
+	s.touchLocked(key)
 
 	return entry.Value.Set, nil
 }

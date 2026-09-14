@@ -23,6 +23,7 @@ type Config struct {
 	SnapshotPath     string
 	AutoSaveInterval time.Duration
 	AutoLoad         bool
+	MaxKeys          int
 }
 
 func DefaultConfig(address string) Config {
@@ -31,6 +32,7 @@ func DefaultConfig(address string) Config {
 		SnapshotPath:     "snapshots/dump.json",
 		AutoSaveInterval: 30 * time.Second,
 		AutoLoad:         true,
+		MaxKeys:          0,
 	}
 }
 
@@ -57,7 +59,7 @@ func NewServer(address string) *Server {
 
 func NewServerWithConfig(cfg Config) *Server {
 
-	store := datastore.NewStore()
+	store := datastore.NewStoreWithMaxKeys(cfg.MaxKeys)
 
 	cleaner := ttl.New(store, time.Second)
 
