@@ -7,6 +7,7 @@ const (
 	ListType
 	HashType
 	SetType
+	ZSetType
 )
 
 type Value struct {
@@ -15,4 +16,5 @@ type Value struct {
 	List   *List
 	Hash   *Hash
 	Set    *Set
+	ZSet   *ZSet
 }

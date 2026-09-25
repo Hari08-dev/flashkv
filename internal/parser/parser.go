@@ -136,6 +136,26 @@ func New(store *datastore.Store) *Parser {
 			"SCARD": &commands.SCardCommand{
 				BaseCommand: base,
 			},
+
+			"ZADD": &commands.ZAddCommand{
+				BaseCommand: base,
+			},
+
+			"ZRANGE": &commands.ZRangeCommand{
+				BaseCommand: base,
+			},
+
+			"ZSCORE": &commands.ZScoreCommand{
+				BaseCommand: base,
+			},
+
+			"ZREM": &commands.ZRemCommand{
+				BaseCommand: base,
+			},
+
+			"ZCARD": &commands.ZCardCommand{
+				BaseCommand: base,
+			},
 		},
 	}
 }

@@ -461,3 +461,55 @@ func (s *Store) GetOrCreateSet(key string) (*Set, error) {
 
 	return entry.Value.Set, nil
 }
+
+func (s *Store) GetZSet(key string) (*ZSet, error) {
+
+	entry, ok := s.getEntryForRead(key)
+	if !ok {
+		return nil, nil
+	}
+
+	if entry.Value.Type != ZSetType {
+		return nil, ErrWrongType
+	}
+
+	return entry.Value.ZSet, nil
+}
+
+func (s *Store) GetOrCreateZSet(key string) (*ZSet, error) {
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	entry, ok := s.data[key]
+
+	if ok && s.isExpired(entry) {
+		s.deleteLocked(key)
+		ok = false
+	}
+
+	if !ok {
+		s.evictIfNeededLocked()
+
+		zset := NewZSet()
+
+		s.data[key] = Entry{
+			Value: &Value{
+				Type: ZSetType,
+				ZSet: zset,
+			},
+		}
+
+		s.touchLocked(key)
+
+		return zset, nil
+	}
+
+	if entry.Value.Type != ZSetType {
+		return nil, ErrWrongType
+	}
+
+	s.touchLocked(key)
+
+	return entry.Value.ZSet, nil
+}
