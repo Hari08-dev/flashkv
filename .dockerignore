@@ -1,0 +1,6 @@
+.git
+.gitignore
+snapshots/*.json
+*.exe
+*.tmp
+README.md

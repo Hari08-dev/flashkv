@@ -1,0 +1,14 @@
+services:
+  flashkv:
+    build: .
+    container_name: flashkv
+    ports:
+      - "6379:6379"
+    environment:
+      FLASHKV_ADDR: ":6379"
+      FLASHKV_SNAPSHOT_PATH: "/app/snapshots/dump.json"
+      FLASHKV_AUTOSAVE_INTERVAL: "30s"
+      FLASHKV_MAX_KEYS: "0"
+    volumes:
+      - ./snapshots:/app/snapshots
+    restart: unless-stopped
