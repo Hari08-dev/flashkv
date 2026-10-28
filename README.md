@@ -12,10 +12,12 @@
 ## 🌟 Key Features
 
 - **🚀 Concurrent & Thread-Safe**: Built from the ground up using Go's `sync.RWMutex` primitives to ensure lock safety under high concurrency.
-- **📦 Rich Data Types**: Full support for **Strings**, **Lists**, **Hashes**, and **Sets**.
+- **📦 Rich Data Types**: Full support for **Strings**, **Lists**, **Hashes**, **Sets**, and **Sorted Sets (ZSET)**.
 - **⏱️ Automated TTL & Key Expiration**: Supports key-level TTLs with a hybrid passive eviction model (on access) and active background ticker sweep goroutine.
-- **📢 Real-Time Pub/Sub**: Light-weight TCP event broadcasting channel system for message streaming across connected clients.
-- **💾 Snapshot Persistence**: On-demand JSON snapshot export (`SAVE`) and import (`LOAD`) to disk.
+- **📢 Real-Time Pub/Sub**: Light-weight TCP event broadcasting channel system (`SUBSCRIBE`, `UNSUBSCRIBE`, `PUBLISH`) with automatic cleanup on disconnect.
+- **💾 Snapshot Persistence**: Full-type JSON snapshot persistence (`SAVE` / `LOAD`) with atomic writes, auto-load on startup, configurable periodic auto-save, and graceful shutdown save.
+- **🧹 LRU Eviction Policy**: Optional configurable `maxKeys` bound with Least Recently Used eviction under capacity pressure.
+- **🐳 Docker Ready**: Multi-stage `Dockerfile` and `docker-compose.yml` for one-command deployment.
 - **💻 Interactive CLI Client**: Dedicated command-line interface with ANSI terminal formatting and instant command execution.
 - **🔌 Zero External Dependencies**: Powered entirely by the Go Standard Library (with `google/uuid` for client connection session tracking).
 
@@ -165,11 +167,24 @@ FlashKV
 
 ---
 
+### 🔹 Sorted Set Operations (`ZSET`)
+
+| Command | Usage | Description | Example |
+| :--- | :--- | :--- | :--- |
+| `ZADD` | `ZADD <key> <score> <member>` | Adds or updates a member with a floating-point score in a sorted set. | `ZADD leaderboard 100 alice` |
+| `ZRANGE` | `ZRANGE <key> <start> <stop> [WITHSCORES]` | Returns members in rank range `[start, stop]` ordered by score. | `ZRANGE leaderboard 0 -1 WITHSCORES` |
+| `ZSCORE` | `ZSCORE <key> <member>` | Returns the score associated with a member. | `ZSCORE leaderboard alice` |
+| `ZREM` | `ZREM <key> <member>` | Removes a member from a sorted set. | `ZREM leaderboard alice` |
+| `ZCARD` | `ZCARD <key>` | Returns the number of members in a sorted set. | `ZCARD leaderboard` |
+
+---
+
 ### 🔹 Pub/Sub Messaging
 
 | Command | Usage | Description | Example |
 | :--- | :--- | :--- | :--- |
 | `SUBSCRIBE` | `SUBSCRIBE <channel>` | Subscribes the current client connection to a channel. | `SUBSCRIBE news` |
+| `UNSUBSCRIBE` | `UNSUBSCRIBE <channel>` | Unsubscribes the current client connection from a channel. | `UNSUBSCRIBE news` |
 | `PUBLISH` | `PUBLISH <channel> <message>` | Posts a message to a channel. Returns subscriber count. | `PUBLISH news "Hello World"` |
 
 ---
@@ -239,19 +254,61 @@ flashkv/
 
 ---
 
-## 📌 Roadmap & Upcoming Features
+## ⚙️ Configuration
 
-The following features are actively under development or planned for upcoming releases:
+The server can be configured using environment variables:
 
-- [ ] **Create/Get Semantics Refactor**: Refactor `GetList`, `GetHash`, and `GetSet` semantics in the datastore layer to cleanly separate creation-on-write from non-mutating lookups.
-- [ ] **`UNSUBSCRIBE` Command**: Complete the Pub/Sub command set with explicit channel unsubscription support.
-- [ ] **Auto-Save & Auto-Load**: Implement automatic snapshot recovery on startup and configurable periodic / shutdown auto-saving.
-- [ ] **Graceful Shutdown**: OS signal handling (`SIGINT`, `SIGTERM`) for zero-data-loss server termination and clean connection tear-down.
-- [ ] **LRU Eviction Policy**: Configurable max-memory bounds and Least Recently Used (LRU) key eviction under memory pressure.
-- [ ] **Unit & Integration Test Suite**: Comprehensive testing coverage across concurrency handlers, TTL cleanup, Pub/Sub broadcasting, and command parsers.
-- [ ] **Performance Benchmarks**: Benchmark suite (`go test -bench`) for measuring ops/sec, throughput, and memory allocations.
-- [ ] **Docker & Docker Compose**: Official containerized setup (`Dockerfile` & `docker-compose.yml`) for seamless deployment.
-- [ ] **Sorted Sets (`ZSET`)** *(Optional)*: Skip-list or balanced-tree backed sorted sets for score-based ranking queries (`ZADD`, `ZRANGE`, `ZSCORE`).
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `FLASHKV_ADDR` | `:6379` | TCP bind address for the server. |
+| `FLASHKV_SNAPSHOT_PATH` | `snapshots/dump.json` | File path for JSON snapshots (auto-load & auto-save). |
+| `FLASHKV_AUTOSAVE_INTERVAL` | `30s` | Periodic auto-save interval (e.g. `10s`, `1m`, `0s` to disable). |
+| `FLASHKV_MAX_KEYS` | `0` | Maximum number of keys before LRU eviction (`0` = unlimited). |
+
+---
+
+## 🧪 Testing & Benchmarks
+
+Run the unit and integration test suite:
+```bash
+go test ./...
+```
+
+Run the datastore benchmarks:
+```bash
+go test ./internal/datastore -bench=. -run=^$
+```
+
+---
+
+## 🐳 Docker Deployment
+
+Start FlashKV using Docker Compose (persists snapshots to `./snapshots`):
+```bash
+docker compose up --build -d
+```
+
+Or build and run the image directly:
+```bash
+docker build -t flashkv .
+docker run -p 6379:6379 -v "$(pwd)/snapshots:/app/snapshots" flashkv
+```
+
+---
+
+## 📌 Roadmap & Completed Features
+
+All planned roadmap features have been implemented:
+
+- [x] **Create/Get Semantics Refactor**: Refactor `GetList`, `GetHash`, and `GetSet` semantics in the datastore layer to cleanly separate creation-on-write (`GetOrCreate*`) from non-mutating lookups (`Get*`).
+- [x] **`UNSUBSCRIBE` Command**: Complete the Pub/Sub command set with explicit channel unsubscription support and automatic cleanup on disconnect.
+- [x] **Auto-Save & Auto-Load**: Implement automatic snapshot recovery on startup, full JSON serialization for all data types, atomic writes, and configurable periodic / shutdown auto-saving.
+- [x] **Graceful Shutdown**: OS signal handling (`SIGINT`, `SIGTERM`) for zero-data-loss server termination and clean connection tear-down.
+- [x] **LRU Eviction Policy**: Configurable max-key bounds (`FLASHKV_MAX_KEYS`) and Least Recently Used (LRU) key eviction under capacity pressure.
+- [x] **Unit & Integration Test Suite**: Comprehensive testing coverage across datastore, TTL cleanup, LRU eviction, Pub/Sub, persistence, parser, and TCP server integration.
+- [x] **Performance Benchmarks**: Benchmark suite (`go test -bench`) for measuring ops/sec and latency across core data structures.
+- [x] **Docker & Docker Compose**: Official containerized setup (`Dockerfile` & `docker-compose.yml`) for seamless deployment.
+- [x] **Sorted Sets (`ZSET`)**: Score-ordered sorted sets with `ZADD`, `ZRANGE [WITHSCORES]`, `ZSCORE`, `ZREM`, and `ZCARD`.
 
 ---
 
