@@ -29,8 +29,12 @@ func (l *List) LPop() (string, bool) {
 	}
 
 	value := l.items[0]
+	l.items[0] = ""
 
 	l.items = l.items[1:]
+	if len(l.items) == 0 {
+		l.items = l.items[:0]
+	}
 
 	return value, true
 }
@@ -44,6 +48,7 @@ func (l *List) RPop() (string, bool) {
 	last := len(l.items) - 1
 
 	value := l.items[last]
+	l.items[last] = ""
 
 	l.items = l.items[:last]
 

@@ -11,6 +11,8 @@ type Store struct {
 
 	data map[string]Entry
 
+	ttlCount int
+
 	maxKeys  int
 	lru      *list.List
 	lruIndex map[string]*list.Element
@@ -70,7 +72,12 @@ func (s *Store) removeLRULocked(key string) {
 }
 
 func (s *Store) deleteLocked(key string) {
-	delete(s.data, key)
+	if entry, ok := s.data[key]; ok {
+		if !entry.ExpiresAt.IsZero() && s.ttlCount > 0 {
+			s.ttlCount--
+		}
+		delete(s.data, key)
+	}
 	s.removeLRULocked(key)
 }
 
@@ -79,11 +86,18 @@ func (s *Store) evictIfNeededLocked() {
 		return
 	}
 
-	// Reclaim expired keys first before evicting live entries.
-	now := time.Now()
-	for key, entry := range s.data {
-		if !entry.ExpiresAt.IsZero() && now.After(entry.ExpiresAt) {
-			s.deleteLocked(key)
+	// Only probe for expired keys if at least one key has a TTL, keeping eviction O(1).
+	if s.ttlCount > 0 {
+		now := time.Now()
+		checked := 0
+		for key, entry := range s.data {
+			if checked >= 8 {
+				break
+			}
+			checked++
+			if !entry.ExpiresAt.IsZero() && now.After(entry.ExpiresAt) {
+				s.deleteLocked(key)
+			}
 		}
 	}
 
@@ -102,7 +116,11 @@ func (s *Store) Set(key, value string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.data[key]; !exists {
+	if prev, exists := s.data[key]; exists {
+		if !prev.ExpiresAt.IsZero() && s.ttlCount > 0 {
+			s.ttlCount--
+		}
+	} else {
 		s.evictIfNeededLocked()
 	}
 
@@ -204,8 +222,12 @@ func (s *Store) Expire(key string, seconds int) bool {
 		return false
 	}
 
+	hadTTL := !entry.ExpiresAt.IsZero()
 	entry.ExpiresAt =
 		time.Now().Add(time.Duration(seconds) * time.Second)
+	if !hadTTL {
+		s.ttlCount++
+	}
 
 	s.data[key] = entry
 
@@ -257,6 +279,10 @@ func (s *Store) DeleteExpired() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if s.ttlCount == 0 {
+		return
+	}
+
 	now := time.Now()
 
 	for key, entry := range s.data {
@@ -291,6 +317,7 @@ func (s *Store) Import(data map[string]Entry) {
 	defer s.mu.Unlock()
 
 	s.data = make(map[string]Entry, len(data))
+	s.ttlCount = 0
 
 	if s.maxKeys > 0 {
 		s.lru.Init()
@@ -300,6 +327,9 @@ func (s *Store) Import(data map[string]Entry) {
 	for k, v := range data {
 		if s.maxKeys > 0 && len(s.data) >= s.maxKeys {
 			break
+		}
+		if !v.ExpiresAt.IsZero() {
+			s.ttlCount++
 		}
 		s.data[k] = v
 		s.touchLocked(k)
